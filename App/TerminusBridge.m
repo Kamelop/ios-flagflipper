@@ -30,6 +30,19 @@ static uint64_t gKernelBase;
 static uint64_t gKernelSlide;
 static NSString *gLastError = @"";
 
+static NSString *FFSysctlString(const char *name);
+
+static BOOL FFIsA16_39BitTarget(void) {
+    static int cached = -1;
+    if (cached < 0) {
+        NSString *machine = FFSysctlString("hw.machine");
+        NSString *build = FFSysctlString("kern.osversion");
+        cached = ([machine isEqualToString:@"iPhone15,4"] &&
+                  [build isEqualToString:@"24B119"]) ? 1 : 0;
+    }
+    return cached == 1;
+}
+
 static NSString *FFSysctlString(const char *name) {
     size_t size = 0;
     if (sysctlbyname(name, NULL, &size, NULL, 0) != 0 || size < 2) {
@@ -237,7 +250,22 @@ static BOOL FFResolveSelfProcess(KRWProcessLayout *layoutOut) {
         }
         if (pid == wanted) {
             gOurProc = proc;
-            gOurTask = proc + 0x768;
+            if (FFIsA16_39BitTarget() && layout.procROOffset) {
+                uint64_t procRO = 0;
+                uint64_t task = 0;
+                if (krw_kreadbuf(proc + layout.procROOffset, &raw,
+                                 sizeof(raw)) == KRWStatusOK) {
+                    procRO = FFStrip(raw);
+                    if (procRO &&
+                        krw_kreadbuf(procRO + 0x8, &raw,
+                                     sizeof(raw)) == KRWStatusOK) {
+                        task = FFStrip(raw);
+                    }
+                }
+                gOurTask = task;
+            } else {
+                gOurTask = proc + 0x768;
+            }
             if (layoutOut) *layoutOut = layout;
             return YES;
         }
@@ -262,7 +290,7 @@ static void FFInstallKernelGlobals(const KRWProcessLayout *layout) {
     off_proc_p_proc_ro = layout ? layout->procROOffset : 0x18;
     off_proc_p_pid = layout ? layout->procPidOffset : 0x60;
     off_proc_p_fd = 0xd0;
-    off_proc_p_name = 0x57d;
+    off_proc_p_name = FFIsA16_39BitTarget() ? 0x56d : 0x57d;
     off_proc_ro_pr_task = 0x8;
     off_proc_ro_p_ucred = layout ? layout->procROCredOffset : 0x30;
     off_ucred_cr_label = layout ? layout->credLabelOffset : 0x78;
@@ -285,9 +313,15 @@ static void FFInstallKernelGlobals(const KRWProcessLayout *layout) {
     off_label_l_perpolicy_sandbox = layout ? layout->labelSandboxOffset : 0x10;
     if (layout) {
         // Set the sandbox/policy constants too, in case a helper consults them.
-        VM_MIN_KERNEL_ADDRESS = 0xfffffe0000000000ULL;
-        VM_MAX_KERNEL_ADDRESS = 0xfffffe8fffffffffULL;
-        t1sz_boot = 0x16;
+        if (FFIsA16_39BitTarget()) {
+            VM_MIN_KERNEL_ADDRESS = 0xffffff8000000000ULL;
+            VM_MAX_KERNEL_ADDRESS = 0xffffffffffffffffULL;
+            t1sz_boot = 0x19;  // 39-bit kernel VA
+        } else {
+            VM_MIN_KERNEL_ADDRESS = 0xfffffe0000000000ULL;
+            VM_MAX_KERNEL_ADDRESS = 0xfffffe8fffffffffULL;
+            t1sz_boot = 0x16;
+        }
         pac_mask = ~((1ULL << (64 - t1sz_boot)) - 1ULL);
     }
 }

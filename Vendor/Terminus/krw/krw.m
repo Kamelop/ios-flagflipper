@@ -119,12 +119,14 @@ static const NSUInteger kMaxWriteValueLowOffsets[3] = {
     0x6aa8, 0x5cc8, 0x4ca0,
 };
 
+#ifndef FFFLIPPER_OLD_SDK_HEADERS
 _Static_assert(sizeof(vm_statistics64_data_t) == 0x1a0,
                "24B156 HOST_VM_INFO64 layout changed");
 _Static_assert(HOST_VM_INFO64_COUNT == 0x68,
                "24B156 HOST_VM_INFO64 count changed");
 _Static_assert(HOST_EXTMOD_INFO64_COUNT == 0x0c,
                "HOST_EXTMOD_INFO64 count changed");
+#endif
 
 static BOOL IsCanonicalKernelAddress(uint64_t address) {
     // Kernel MTE logical tags occupy bits 59:56. Normalize only that nibble
@@ -1098,15 +1100,29 @@ static void KSLideLogToContext(void *opaque, const char *message) {
 }
 
 - (BOOL)copyProcessLayout:(KRWProcessLayout *)layout {
-    if (!layout || !_havePatchfinder || !_patchfinder.allproc ||
-        !_patchfinder.procROOffset || !_patchfinder.credLabelOffset) return NO;
-    layout->allproc = _patchfinder.allproc;
-    layout->procPidOffset = _patchfinder.procPidOffset;
-    layout->procROOffset = _patchfinder.procROOffset;
-    layout->procROCredOffset = _patchfinder.procROCredOffset;
-    layout->credLabelOffset = _patchfinder.credLabelOffset;
-    layout->labelSandboxOffset = _patchfinder.labelSandboxOffset;
-    return YES;
+    if (!layout) return NO;
+    if (_havePatchfinder && _patchfinder.allproc &&
+        _patchfinder.procROOffset && _patchfinder.credLabelOffset) {
+        layout->allproc = _patchfinder.allproc;
+        layout->procPidOffset = _patchfinder.procPidOffset;
+        layout->procROOffset = _patchfinder.procROOffset;
+        layout->procROCredOffset = _patchfinder.procROCredOffset;
+        layout->credLabelOffset = _patchfinder.credLabelOffset;
+        layout->labelSandboxOffset = _patchfinder.labelSandboxOffset;
+        return YES;
+    }
+    if (_profile && _profile->allprocFallback &&
+        _profile->procROOffsetFallback &&
+        _profile->credLabelOffsetFallback) {
+        layout->allproc = _profile->allprocFallback;
+        layout->procPidOffset = _profile->procPidOffsetFallback;
+        layout->procROOffset = _profile->procROOffsetFallback;
+        layout->procROCredOffset = _profile->procROCredOffsetFallback;
+        layout->credLabelOffset = _profile->credLabelOffsetFallback;
+        layout->labelSandboxOffset = _profile->labelSandboxOffsetFallback;
+        return YES;
+    }
+    return NO;
 }
 
 - (NSURL *)patchfinderCacheURL {

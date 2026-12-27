@@ -1,0 +1,47 @@
+name: Build FlagFlipper IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build unsigned arm64e app
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project FlagFlipper.xcodeproj \
+            -target FlagFlipper \
+            -sdk iphoneos \
+            -configuration Release \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            ARCHS=arm64e \
+            ONLY_ACTIVE_ARCH=NO \
+            OTHER_CFLAGS='-DFFFLIPPER_OLD_SDK_HEADERS' \
+            build
+      - name: Ad-hoc sign and package IPA
+        run: |
+          set -euo pipefail
+          APP_PATH=$(find "$PWD/build/Release-iphoneos" -maxdepth 1 -name "FlagFlipper.app" | head -n 1)
+          echo "App: $APP_PATH"
+          if [ -d "$APP_PATH/Frameworks" ]; then
+            for dylib in "$APP_PATH/Frameworks"/*.dylib; do
+              [ -e "$dylib" ] && codesign --force --sign - --timestamp=none "$dylib"
+            done
+          fi
+          codesign --force --sign - --timestamp=none "$APP_PATH"
+          mkdir -p "$RUNNER_TEMP/Payload"
+          cp -R "$APP_PATH" "$RUNNER_TEMP/Payload/"
+          cd "$RUNNER_TEMP"
+          zip -qry FlagFlipper.ipa Payload
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: FlagFlipper-IPA
+          path: ${{ runner.temp }}/FlagFlipper.ipa

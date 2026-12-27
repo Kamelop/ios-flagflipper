@@ -61,6 +61,15 @@ typedef struct {
     // the exact-write carrier. Zero selects the value implied by
     // zeroMapCount (163 for the two-map carrier, otherwise 165).
     uint32_t callerProcedureLowPlane;
+
+    // Optional static process/sandbox layout fallback. Used when a kernelcache
+    // patchfinder result is unavailable; zero disables the fallback.
+    uint64_t allprocFallback;
+    uint32_t procPidOffsetFallback;
+    uint32_t procROOffsetFallback;
+    uint32_t procROCredOffsetFallback;
+    uint32_t credLabelOffsetFallback;
+    uint32_t labelSandboxOffsetFallback;
 } KRWTargetProfile;
 
 FOUNDATION_EXPORT const KRWTargetProfile *_Nullable
